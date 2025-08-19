@@ -1,0 +1,76 @@
+---
+- name: Setup Jenkins on EC2 with Java 17 and Swap
+  hosts: jenkins
+  become: yes
+  vars:
+    swap_file: /swapfile
+    swap_size: 2G
+
+  tasks:
+    - name: Update apt packages
+      apt:
+        update_cache: yes
+
+    - name: Install Java 17
+      apt:
+        name: openjdk-17-jdk
+        state: present
+
+    - name: Create swap file
+      command: fallocate -l {{ swap_size }} {{ swap_file }}
+      args:
+        creates: "{{ swap_file }}"
+
+    - name: Set swap file permissions
+      file:
+        path: "{{ swap_file }}"
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Setup swap area
+      command: mkswap {{ swap_file }}
+      when: swap_file is defined
+
+    - name: Enable swap file
+      command: swapon {{ swap_file }}
+      when: swap_file is defined
+
+    - name: Add swap entry to /etc/fstab
+      mount:
+        name: none
+        src: "{{ swap_file }}"
+        fstype: swap
+        opts: sw
+        state: present
+
+    - name: Add Jenkins repo key
+      apt_key:
+        url: https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+        state: present
+
+    - name: Add Jenkins repository
+      apt_repository:
+        repo: "deb https://pkg.jenkins.io/debian-stable binary/"
+        state: present
+
+    - name: Install Jenkins
+      apt:
+        name: jenkins
+        state: present
+        update_cache: yes
+
+    - name: Start and enable Jenkins service
+      systemd:
+        name: jenkins
+        state: started
+        enabled: yes
+
+    - name: Fetch Jenkins initial admin password
+      slurp:
+        src: /var/lib/jenkins/secrets/initialAdminPassword
+      register: jenkins_admin_password
+
+    - name: Show Jenkins initial admin password
+      debug:
+        msg: "{{ jenkins_admin_password['content'] | b64decode }}"
